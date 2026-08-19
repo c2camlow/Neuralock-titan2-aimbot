@@ -1,0 +1,70 @@
+// ──────────────────────────────────────────────────
+// Titan Two GPC Script — PC Aimbot Serial Receiver
+// ──────────────────────────────────────────────────
+// Load this onto your Titan Two via Gtuner IV.
+// The PC app sends right-stick + R2 values over USB serial.
+//
+// Packet format (from PC):
+//   [0xFF] [len] [28 signed bytes of controller state] [checksum]
+//
+// Index map (matches standard GPC output indices):
+//   4  = R2 / RT        (0 to 100)
+//   9  = Right Stick X  (-100 to 100)
+//   10 = Right Stick Y  (-100 to 100)
+//
+// All other indices are unused (zeroed) but reserved
+// so you can extend for L2, buttons, left stick, etc.
+// ──────────────────────────────────────────────────
+
+define PACKET_HEADER = 0xFF;
+define DATA_LEN      = 28;
+define PACKET_SIZE    = 30;   // header(1) + len(1) + data(28) + checksum(1) = 31 -- but we read in two passes
+
+int idx;
+int rx_val;
+int ry_val;
+int r2_val;
+int checksum;
+int computed;
+
+uint8 buf[31];
+
+init {
+    rx_val = 0;
+    ry_val = 0;
+    r2_val = 0;
+}
+
+main {
+    // Read all available serial packets, keep the latest
+    while(port_data_available() >= 31) {
+        port_read(buf, 31);
+
+        if(buf[0] == PACKET_HEADER && buf[1] == DATA_LEN) {
+            // Verify checksum
+            computed = 0;
+            for(idx = 0; idx < 30; idx++) {
+                computed = computed + buf[idx];
+            }
+            computed = computed & 0xFF;
+
+            if(computed == buf[30]) {
+                // Extract values (offset +2 for header and len bytes)
+                r2_val  = (int8) buf[2 + 4];    // index 4 = R2
+                rx_val  = (int8) buf[2 + 9];    // index 9 = Right Stick X
+                ry_val  = (int8) buf[2 + 10];   // index 10 = Right Stick Y
+            }
+        }
+    }
+
+    // Apply right stick aim
+    if(rx_val != 0 || ry_val != 0) {
+        set_val(STICK_1_X, rx_val);
+        set_val(STICK_1_Y, ry_val);
+    }
+
+    // Apply R2 trigger (fire)
+    if(r2_val > 0) {
+        set_val(BUTTON_5, r2_val);
+    }
+}
